@@ -10,11 +10,15 @@ export function calcPixPrice(value) {
 }
 
 export function getProdutoEstoqueTotal(prod) {
+  const fisicoTotal = Math.max(0, Number(prod?.estoque || 0));
+  // Se o Estoque Físico real da FT estiver zerado, o produto nunca fica disponível no site
+  if (fisicoTotal <= 0) return 0;
   const vars = Array.isArray(prod?.variacoes) ? prod.variacoes : [];
   if (vars.length > 0) {
-    return vars.reduce((acc, v) => acc + Math.max(0, Number(v?.estoque || 0)), 0);
+    const sumVars = vars.reduce((acc, v) => acc + Math.max(0, Number(v?.estoque || 0)), 0);
+    return Math.min(fisicoTotal, sumVars > 0 ? sumVars : fisicoTotal);
   }
-  return Math.max(0, Number(prod?.estoque || 0));
+  return fisicoTotal;
 }
 
 export function isProdutoDisponivel(prod) {
