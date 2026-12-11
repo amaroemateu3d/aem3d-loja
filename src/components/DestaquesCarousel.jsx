@@ -35,6 +35,7 @@ export default function DestaquesCarousel({ products = [], onSelectProduct }) {
       className="container destaques-section"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      onTouchStart={() => setPaused(true)}
     >
       <div className="section-header-row">
         <h2 className="section-title">

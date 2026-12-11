@@ -21,8 +21,21 @@ export default function ProductCard({ product, onSelect }) {
   return (
     <article
       className="product-card"
-      style={esgotado ? { opacity: 0.85 } : undefined}
+      role="button"
+      tabIndex={0}
+      style={{
+        cursor: 'pointer',
+        touchAction: 'manipulation',
+        WebkitTapHighlightColor: 'transparent',
+        ...(esgotado ? { opacity: 0.85 } : {}),
+      }}
       onClick={() => onSelect(product, activeVar)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(product, activeVar);
+        }
+      }}
     >
       <div className="product-img-wrap">
         <img

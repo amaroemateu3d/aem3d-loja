@@ -522,7 +522,7 @@ img {
   inset: 0;
   background: rgba(15, 23, 42, 0.55);
   backdrop-filter: blur(3px);
-  z-index: 60;
+  z-index: 9999;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -635,7 +635,10 @@ img {
   }
   .product-modal {
     grid-template-columns: 1fr;
-    padding: 20px;
+    padding: 18px;
+    gap: 16px;
+    max-height: 90dvh;
+    -webkit-overflow-scrolling: touch;
   }
   .carousel-item {
     flex: 0 0 185px;
