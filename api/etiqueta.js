@@ -195,7 +195,55 @@ export default async function handler(req, res) {
         });
       }
 
-      const etiquetaUrl = 'https://melhorenvio.com.br/carrinho';
+      const meHeaders = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'User-Agent': 'AEM3D Loja (contato@aem3d.com.br)',
+      };
+
+      // 4. Tenta pagar automaticamente a etiqueta usando o saldo da carteira Melhor Envio
+      let paid = false;
+      let fallbackReason = null;
+      let etiquetaUrl = `${baseUrl}/carrinho`;
+
+      try {
+        const checkoutRes = await fetch(`${baseUrl}/api/v2/me/shipment/checkout`, {
+          method: 'POST',
+          headers: meHeaders,
+          body: JSON.stringify({ orders: [cartData.id] }),
+        });
+        const checkoutData = await checkoutRes.json().catch(() => ({}));
+
+        if (checkoutRes.ok && !checkoutData?.error) {
+          paid = true;
+          // 5. Gera a etiqueta paga
+          await fetch(`${baseUrl}/api/v2/me/shipment/generate`, {
+            method: 'POST',
+            headers: meHeaders,
+            body: JSON.stringify({ orders: [cartData.id] }),
+          }).catch(() => {});
+
+          await new Promise((r) => setTimeout(r, 900));
+
+          // 6. Solicita URL pública de impressão (PDF)
+          const printRes = await fetch(`${baseUrl}/api/v2/me/shipment/print`, {
+            method: 'POST',
+            headers: meHeaders,
+            body: JSON.stringify({ mode: 'public', orders: [cartData.id] }),
+          });
+          const printData = await printRes.json().catch(() => ({}));
+          etiquetaUrl = printData?.url || `${baseUrl}/meus-envios`;
+        } else {
+          fallbackReason =
+            checkoutData?.message ||
+            checkoutData?.error ||
+            'Saldo insuficiente na carteira do Melhor Envio para pagamento automático.';
+        }
+      } catch (payErr) {
+        fallbackReason = payErr?.message || 'Não foi possível pagar automaticamente; etiqueta mantida no carrinho.';
+      }
+
       await supabase.rpc('set_loja_pedido_etiqueta', {
         p_pedido_id: pedidoId,
         p_melhor_envio_order_id: String(cartData.id),
@@ -204,6 +252,8 @@ export default async function handler(req, res) {
 
       return res.status(200).json({
         success: true,
+        paid,
+        fallbackReason,
         melhorEnvioOrderId: cartData.id,
         protocol: cartData.protocol,
         etiquetaUrl,
