@@ -1,5 +1,27 @@
 import { createClient } from '@supabase/supabase-js';
 
+function parseDimensions(medidaStr) {
+  const nums = String(medidaStr || '')
+    .replace(/,/g, '.')
+    .match(/\d+(\.\d+)?/g);
+  if (nums && nums.length >= 3) {
+    return {
+      width: Math.max(11, Math.round(Number(nums[0]))),
+      height: Math.max(2, Math.round(Number(nums[1]))),
+      length: Math.max(16, Math.round(Number(nums[2]))),
+    };
+  }
+  return { width: 16, height: 8, length: 20 };
+}
+
+function parseWeightKg(pesoStr) {
+  const raw = String(pesoStr || '').trim().toLowerCase().replace(',', '.');
+  const num = parseFloat(raw);
+  if (!num || Number.isNaN(num)) return 0.3;
+  if (raw.includes('kg')) return Math.max(0.05, num);
+  return Math.max(0.05, num / 1000);
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -39,9 +61,39 @@ export default async function handler(req, res) {
 
       const end = pedidoRow.endereco || {};
       const itens = Array.isArray(pedidoRow.itens) ? pedidoRow.itens : [];
+      const baseUrl =
+        process.env.MELHOR_ENVIO_SANDBOX === 'true'
+          ? 'https://sandbox.melhorenvio.com.br'
+          : 'https://melhorenvio.com.br';
+
+      const shipmentProducts = (itens.length > 0 ? itens : [{}]).map((it, idx) => {
+        const dims = parseDimensions(it.medida_com_caixa);
+        return {
+          id: String(it.ft_id || idx),
+          width: dims.width,
+          height: dims.height,
+          length: dims.length,
+          weight: parseWeightKg(it.peso_com_caixa),
+          insurance_value: Math.max(1, Number(it.preco || 20)),
+          quantity: Math.max(1, Number(it.qty || 1)),
+        };
+      });
+
+      const totalWeight = Number(
+        Math.max(
+          0.1,
+          shipmentProducts.reduce((acc, p) => acc + p.weight * p.quantity, 0)
+        ).toFixed(2)
+      );
+      const maxWidth = Math.max(11, ...shipmentProducts.map((p) => p.width));
+      const maxLength = Math.max(16, ...shipmentProducts.map((p) => p.length));
+      const sumHeight = Math.min(
+        80,
+        Math.max(4, shipmentProducts.reduce((acc, p) => acc + p.height * p.quantity, 0))
+      );
 
       // 1. Busca dados do remetente na conta do Melhor Envio
-      const meRes = await fetch('https://melhorenvio.com.br/api/v2/me', {
+      const meRes = await fetch(`${baseUrl}/api/v2/me`, {
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${token}`,
@@ -51,7 +103,7 @@ export default async function handler(req, res) {
       const meData = await meRes.json();
 
       // 2. Cota serviços disponíveis para escolher o serviço correspondente (ou PAC/Jadlog mais próximo)
-      const calcRes = await fetch('https://melhorenvio.com.br/api/v2/me/shipment/calculate', {
+      const calcRes = await fetch(`${baseUrl}/api/v2/me/shipment/calculate`, {
         method: 'POST',
         headers: {
           Accept: 'application/json',
@@ -62,15 +114,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           from: { postal_code: cepOrigem },
           to: { postal_code: String(end.cep || '').replace(/\D/g, '') },
-          products: itens.map((it, idx) => ({
-            id: String(it.ft_id || idx),
-            width: 16,
-            height: 8,
-            length: 20,
-            weight: 0.3,
-            insurance_value: Math.max(1, Number(it.preco || 20)),
-            quantity: Math.max(1, Number(it.qty || 1)),
-          })),
+          products: shipmentProducts,
         }),
       });
       const calcList = await calcRes.json();
@@ -85,7 +129,7 @@ export default async function handler(req, res) {
       }
 
       // 3. Insere etiqueta no carrinho do Melhor Envio
-      const cartRes = await fetch('https://melhorenvio.com.br/api/v2/me/cart', {
+      const cartRes = await fetch(`${baseUrl}/api/v2/me/cart`, {
         method: 'POST',
         headers: {
           Accept: 'application/json',
@@ -129,10 +173,10 @@ export default async function handler(req, res) {
           })),
           volumes: [
             {
-              height: 10,
-              width: 16,
-              length: 20,
-              weight: 0.4,
+              height: sumHeight,
+              width: maxWidth,
+              length: maxLength,
+              weight: totalWeight,
             },
           ],
           options: {

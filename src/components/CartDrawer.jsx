@@ -90,39 +90,61 @@ export default function CartDrawer({
 
   const handleCheckoutSubmit = async (e) => {
     e.preventDefault();
-    if (!customer.nome.trim() || !customer.whatsapp.trim()) {
-      alert('Preencha pelo menos seu Nome e WhatsApp.');
+    const cpfDigits = String(customer.cpf || '').replace(/\D/g, '');
+    const whatsDigits = String(customer.whatsapp || '').replace(/\D/g, '');
+    const cepDigits = String(cep || '').replace(/\D/g, '');
+
+    if (!customer.nome.trim() || customer.nome.trim().length < 3) {
+      alert('Informe seu Nome completo.');
+      return;
+    }
+    if (whatsDigits.length < 10) {
+      alert('Informe um WhatsApp válido com DDD.');
+      return;
+    }
+    if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
+      alert('Informe um CPF (11 dígitos) ou CNPJ válido — obrigatório para emissão da etiqueta de envio.');
+      return;
+    }
+    if (!customer.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())) {
+      alert('Informe um e-mail válido para receber a confirmação do pagamento.');
+      return;
+    }
+    if (cepDigits.length !== 8 || !customer.rua.trim() || !customer.numero.trim() || !customer.bairro.trim() || !customer.cidade.trim() || !customer.uf.trim()) {
+      alert('Preencha o endereço completo de entrega (CEP, Rua, Número, Bairro, Cidade e UF).');
+      return;
+    }
+    if (freteOptions.length > 0 && !selectedFrete) {
+      alert('Selecione uma opção de frete antes de continuar.');
       return;
     }
 
     setSubmitting(true);
     try {
-      // Tenta via /api/checkout (Vercel Serverless -> Supabase + Mercado Pago)
+      // Envia via /api/checkout (Vercel Serverless -> Supabase + Mercado Pago)
       let resData = null;
-      try {
-        const apiRes = await fetch('/api/checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            empresaId: EMPRESA_ID,
-            customer,
-            cep,
-            items,
-            subtotal,
-            descontoPix,
-            freteValor,
-            freteServico: selectedFrete?.name || '',
-            fretePrazo: selectedFrete?.delivery_time || '',
-            total,
-            paymentMethod,
-          }),
-        });
-        if (apiRes.ok) {
-          resData = await apiRes.json();
-        }
-      } catch {
-        // fallback abaixo via RPC direto do Supabase
+      const apiRes = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          empresaId: EMPRESA_ID,
+          customer: { ...customer, cpf: cpfDigits, whatsapp: whatsDigits },
+          cep: cepDigits,
+          items,
+          subtotal,
+          descontoPix,
+          freteValor,
+          freteServico: selectedFrete?.name || '',
+          fretePrazo: selectedFrete?.delivery_time || '',
+          total,
+          paymentMethod,
+        }),
+      });
+      const parsed = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) {
+        throw new Error(parsed?.error || `Erro ao iniciar checkout (HTTP ${apiRes.status}).`);
       }
+      resData = parsed;
 
       if (resData?.init_point) {
         onClearCart();

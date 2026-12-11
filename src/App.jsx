@@ -10,6 +10,7 @@ import {
   fetchLojaCategorias,
   isProdutoDisponivel,
 } from './services/catalogo';
+import { WHATSAPP_LOJA } from './supabaseClient';
 
 export default function App() {
   const [products, setProducts] = useState([]);
@@ -23,6 +24,7 @@ export default function App() {
 
   const [modalState, setModalState] = useState({ product: null, variation: null });
   const [cartOpen, setCartOpen] = useState(false);
+  const [orderReturn, setOrderReturn] = useState(null); // { numeroPedido, status: 'sucesso' | 'pendente' | 'falha' }
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('aem3d_cart');
@@ -39,6 +41,21 @@ export default function App() {
       // ignora erro de quota
     }
   }, [cart]);
+
+  // Captura retorno do Mercado Pago (?pedido=123&status=sucesso|pendente|falha)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const statusParam = (params.get('status') || '').toLowerCase();
+    const pedidoParam = params.get('pedido') || '';
+    if (['sucesso', 'pendente', 'falha'].includes(statusParam)) {
+      setOrderReturn({ numeroPedido: pedidoParam, status: statusParam });
+      if (statusParam === 'sucesso' || statusParam === 'pendente') {
+        setCart([]);
+      }
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -248,6 +265,71 @@ export default function App() {
         onRemoveItem={handleRemoveItem}
         onClearCart={() => setCart([])}
       />
+
+      {orderReturn && (
+        <div
+          className="drawer-backdrop"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 1100 }}
+          onClick={() => setOrderReturn(null)}
+        >
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: '16px',
+              maxWidth: '460px',
+              width: '100%',
+              padding: '28px 24px',
+              textAlign: 'center',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: '3rem', marginBottom: '8px' }}>
+              {orderReturn.status === 'sucesso' ? '✅' : orderReturn.status === 'pendente' ? '⏳' : '⚠️'}
+            </div>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, marginBottom: '8px' }}>
+              {orderReturn.status === 'sucesso' && `Pagamento aprovado! Pedido #${orderReturn.numeroPedido || ''}`}
+              {orderReturn.status === 'pendente' && `Pedido #${orderReturn.numeroPedido || ''} aguardando pagamento`}
+              {orderReturn.status === 'falha' && `Pagamento não concluído (#${orderReturn.numeroPedido || ''})`}
+            </h2>
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: '20px' }}>
+              {orderReturn.status === 'sucesso' &&
+                'Recebemos a confirmação do seu pagamento! Já estamos preparando o envio das suas peças e enviaremos o código de rastreio pelo WhatsApp.'}
+              {orderReturn.status === 'pendente' &&
+                'Seu pedido foi registrado! Assim que o pagamento (Pix/boleto) for confirmado pelo Mercado Pago, iniciaremos o envio.'}
+              {orderReturn.status === 'falha' &&
+                'O pagamento foi recusado ou cancelado no Mercado Pago. Você pode tentar novamente ou falar conosco pelo WhatsApp.'}
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <a
+                href={`https://wa.me/${WHATSAPP_LOJA}?text=${encodeURIComponent(
+                  `Olá A&M 3D! Acabei de fazer o pedido #${orderReturn.numeroPedido || ''} no site (status: ${orderReturn.status}).`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: '10px',
+                  background: '#10b981',
+                  color: '#fff',
+                  fontWeight: 700,
+                  fontSize: '0.88rem',
+                  textDecoration: 'none',
+                }}
+              >
+                Falar no WhatsApp
+              </a>
+              <button
+                type="button"
+                className="btn-primary-brand"
+                onClick={() => setOrderReturn(null)}
+              >
+                Voltar para a loja
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
