@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { formatBRL, calcPixPrice } from '../services/catalogo';
+import { formatBRL, calcPixPrice, isProdutoDisponivel } from '../services/catalogo';
 
 export default function ProductCard({ product, onSelect }) {
-  const variacoesAtivas = (product.variacoes || []).filter((v) => Number(v.estoque || 0) > 0);
+  const esgotado = !isProdutoDisponivel(product);
+  const variacoesAtivas = esgotado
+    ? product.variacoes || []
+    : (product.variacoes || []).filter((v) => Number(v.estoque || 0) > 0);
   const [selectedVarIdx, setSelectedVarIdx] = useState(0);
 
   const activeVar = variacoesAtivas[selectedVarIdx] || null;
@@ -18,11 +21,26 @@ export default function ProductCard({ product, onSelect }) {
   return (
     <article
       className="product-card"
+      style={esgotado ? { opacity: 0.85 } : undefined}
       onClick={() => onSelect(product, activeVar)}
     >
       <div className="product-img-wrap">
-        <img src={mainPhoto} alt={product.titulo} loading="lazy" />
-        {hasPrice && <span className="product-badge-pix">5% OFF PIX</span>}
+        <img
+          src={mainPhoto}
+          alt={product.titulo}
+          loading="lazy"
+          style={esgotado ? { filter: 'grayscale(35%)', opacity: 0.78 } : undefined}
+        />
+        {esgotado ? (
+          <span
+            className="product-badge-pix"
+            style={{ background: '#475569', color: '#fff' }}
+          >
+            ESGOTADO
+          </span>
+        ) : (
+          hasPrice && <span className="product-badge-pix">5% OFF PIX</span>
+        )}
       </div>
 
       {variacoesAtivas.length > 0 && (
@@ -63,7 +81,18 @@ export default function ProductCard({ product, onSelect }) {
 
       <h3 className="product-title">{product.titulo}</h3>
 
-      {hasPrice ? (
+      {esgotado ? (
+        <>
+          {hasPrice && (
+            <div className="product-price-main" style={{ color: 'var(--text-secondary)' }}>
+              {formatBRL(product.preco)}
+            </div>
+          )}
+          <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#DC2626', marginTop: '4px' }}>
+            Produto esgotado
+          </div>
+        </>
+      ) : hasPrice ? (
         <>
           <div className="product-price-main">{formatBRL(product.preco)}</div>
           <div className="product-price-pix">

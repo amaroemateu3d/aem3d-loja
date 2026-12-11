@@ -47,9 +47,13 @@ export default function ProductModal({ product, initialVariation, onClose, onAdd
 
   if (!product) return null;
 
-  const maxStock = selectedVar
-    ? Math.max(0, Number(selectedVar.estoque || 0))
-    : Math.max(0, Number(product.estoque || 0));
+  const fisicoTotal = Math.max(0, Number(product.estoque || 0));
+  const maxStock =
+    fisicoTotal <= 0
+      ? 0
+      : selectedVar
+      ? Math.min(fisicoTotal, Math.max(0, Number(selectedVar.estoque || 0)))
+      : fisicoTotal;
 
   const hasPrice = Number(product.preco || 0) > 0;
   const pixPrice = calcPixPrice(product.preco);
@@ -135,9 +139,13 @@ export default function ProductModal({ product, initialVariation, onClose, onAdd
             <h2 style={{ fontSize: '1.35rem', fontWeight: 800, lineHeight: 1.25 }}>
               {product.titulo}
             </h2>
-            {maxStock > 0 && (
+            {maxStock > 0 ? (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.78rem', color: '#059669', fontWeight: 700, marginTop: '6px' }}>
                 <Check size={14} /> Em estoque ({maxStock} {maxStock === 1 ? 'unidade' : 'unidades'})
+              </span>
+            ) : (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem', color: '#DC2626', fontWeight: 800, marginTop: '6px' }}>
+                Esgotado no momento
               </span>
             )}
           </div>
@@ -235,6 +243,29 @@ export default function ProductModal({ product, initialVariation, onClose, onAdd
               >
                 <MessageCircle size={18} />
                 Consultar / Pedir pelo WhatsApp
+              </a>
+            </div>
+          ) : maxStock <= 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+              <button
+                type="button"
+                disabled
+                className="btn-primary-brand"
+                style={{ background: '#94A3B8', cursor: 'not-allowed', opacity: 0.9 }}
+              >
+                Produto Esgotado
+              </button>
+              <a
+                href={`https://wa.me/${WHATSAPP_LOJA}?text=${encodeURIComponent(
+                  `Olá A&M 3D! Vi que o produto "${product.titulo}"${selectedVar?.nome ? ` (${selectedVar.nome})` : ''} está esgotado no site. Tem previsão de reposição ou fazem sob encomenda?`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary-brand"
+                style={{ textDecoration: 'none', background: '#10b981' }}
+              >
+                <MessageCircle size={18} />
+                Consultar reposição / encomenda no WhatsApp
               </a>
             </div>
           ) : (

@@ -67,8 +67,8 @@ export default function App() {
         ]);
         if (!active) return;
         setCategorias(cats);
-        // Produtos sem estoque não aparecem na loja
-        setProducts(prods.filter(isProdutoDisponivel));
+        // Exibe todos os produtos cadastrados no site (disponíveis primeiro; sem estoque aparecem como "Esgotado")
+        setProducts(prods);
       } catch (err) {
         if (!active) return;
         setError(err.message || 'Erro ao carregar o catálogo.');
@@ -82,8 +82,10 @@ export default function App() {
   }, []);
 
   const destaques = useMemo(() => {
-    const flagged = products.filter((p) => p.destaque);
+    const avail = products.filter(isProdutoDisponivel);
+    const flagged = avail.filter((p) => p.destaque);
     if (flagged.length > 0) return flagged.slice(0, 10);
+    if (avail.length > 0) return avail.slice(0, 10);
     return products.slice(0, 10);
   }, [products]);
 
@@ -106,16 +108,16 @@ export default function App() {
       return true;
     });
 
-    if (sortBy === 'menor_preco') {
-      return [...list].sort((a, b) => (a.preco || 999999) - (b.preco || 999999));
-    }
-    if (sortBy === 'maior_preco') {
-      return [...list].sort((a, b) => (b.preco || 0) - (a.preco || 0));
-    }
-    if (sortBy === 'az') {
-      return [...list].sort((a, b) => (a.titulo || '').localeCompare(b.titulo || ''));
-    }
-    return list;
+    const sorted = [...list].sort((a, b) => {
+      // Produtos disponíveis sempre vêm antes dos esgotados
+      const availDiff = (isProdutoDisponivel(b) ? 1 : 0) - (isProdutoDisponivel(a) ? 1 : 0);
+      if (availDiff !== 0) return availDiff;
+      if (sortBy === 'menor_preco') return (a.preco || 999999) - (b.preco || 999999);
+      if (sortBy === 'maior_preco') return (b.preco || 0) - (a.preco || 0);
+      if (sortBy === 'az') return (a.titulo || '').localeCompare(b.titulo || '');
+      return 0;
+    });
+    return sorted;
   }, [products, selectedCategoria, searchTerm, sortBy]);
 
   const handleAddToCart = (newItem) => {
