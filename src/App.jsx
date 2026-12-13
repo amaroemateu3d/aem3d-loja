@@ -5,11 +5,18 @@ import DestaquesCarousel from './components/DestaquesCarousel';
 import ProductCard from './components/ProductCard';
 import ProductModal from './components/ProductModal';
 import CartDrawer from './components/CartDrawer';
+import LegalModal from './components/LegalModal';
 import {
   fetchLojaCatalogo,
   fetchLojaCategorias,
   isProdutoDisponivel,
 } from './services/catalogo';
+import {
+  initMarketingTracking,
+  trackViewContent,
+  trackAddToCart,
+  trackPurchase,
+} from './services/tracking';
 import { WHATSAPP_LOJA } from './supabaseClient';
 
 export default function App() {
@@ -25,6 +32,8 @@ export default function App() {
   const [modalState, setModalState] = useState({ product: null, variation: null });
   const [cartOpen, setCartOpen] = useState(false);
   const [orderReturn, setOrderReturn] = useState(null); // { numeroPedido, status: 'sucesso' | 'pendente' | 'falha' }
+  const [legalPage, setLegalPage] = useState(null); // 'trocas' | 'envios' | 'privacidade' | 'termos'
+  const [marketingCfg, setMarketingCfg] = useState({});
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('aem3d_cart');
@@ -42,14 +51,33 @@ export default function App() {
     }
   }, [cart]);
 
-  // Captura retorno do Mercado Pago (?pedido=123&status=sucesso|pendente|falha)
+  // Inicializa Meta Pixel + Google Tag (dinamicamente via Supabase) e captura páginas legais por URL
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    initMarketingTracking().then((cfg) => {
+      if (cfg) setMarketingCfg(cfg);
+    });
+
+    const pathname = window.location.pathname.toLowerCase();
     const params = new URLSearchParams(window.location.search);
+    const paginaParam = (params.get('pagina') || '').toLowerCase();
+    if (pathname.includes('troca') || pathname.includes('devoluc') || paginaParam === 'trocas') {
+      setLegalPage('trocas');
+    } else if (pathname.includes('envio') || pathname.includes('frete') || paginaParam === 'envios') {
+      setLegalPage('envios');
+    } else if (pathname.includes('privacidade') || paginaParam === 'privacidade') {
+      setLegalPage('privacidade');
+    } else if (pathname.includes('termo') || paginaParam === 'termos') {
+      setLegalPage('termos');
+    }
+
     const statusParam = (params.get('status') || '').toLowerCase();
     const pedidoParam = params.get('pedido') || '';
     if (['sucesso', 'pendente', 'falha'].includes(statusParam)) {
       setOrderReturn({ numeroPedido: pedidoParam, status: statusParam });
+      if (statusParam === 'sucesso') {
+        trackPurchase({ orderNumber: pedidoParam });
+      }
       if (statusParam === 'sucesso' || statusParam === 'pendente') {
         setCart([]);
       }
@@ -69,6 +97,29 @@ export default function App() {
         setCategorias(cats);
         // Exibe todos os produtos cadastrados no site (disponíveis primeiro; sem estoque aparecem como "Esgotado")
         setProducts(prods);
+
+        // Deep-link direto por produto (?produto=FT-16&variacao=Preto) — essencial para Google Shopping e Instagram
+        if (typeof window !== 'undefined') {
+          const params = new URLSearchParams(window.location.search);
+          const prodParam = (params.get('produto') || params.get('p') || '').trim();
+          const varParam = (params.get('variacao') || '').trim();
+          if (prodParam) {
+            const matchedProd = prods.find(
+              (p) => String(p.ft_id || '').toLowerCase() === prodParam.toLowerCase()
+            );
+            if (matchedProd) {
+              let matchedVar = null;
+              if (varParam && Array.isArray(matchedProd.variacoes)) {
+                matchedVar =
+                  matchedProd.variacoes.find(
+                    (v) => String(v.nome || '').toLowerCase() === varParam.toLowerCase()
+                  ) || null;
+              }
+              setModalState({ product: matchedProd, variation: matchedVar });
+              trackViewContent(matchedProd, matchedVar);
+            }
+          }
+        }
       } catch (err) {
         if (!active) return;
         setError(err.message || 'Erro ao carregar o catálogo.');
@@ -120,7 +171,65 @@ export default function App() {
     return sorted;
   }, [products, selectedCategoria, searchTerm, sortBy]);
 
+  // Atualiza URL, título e dados estruturados JSON-LD (Google Shopping) quando abre/fecha produto
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prevScript = document.getElementById('aem3d-product-jsonld');
+    if (prevScript) prevScript.remove();
+
+    const prod = modalState.product;
+    const variation = modalState.variation;
+    if (prod) {
+      document.title = `${prod.titulo} | A&M 3D`;
+      const url = new URL(window.location.href);
+      url.searchParams.set('produto', prod.ft_id);
+      if (variation?.nome) url.searchParams.set('variacao', variation.nome);
+      else url.searchParams.delete('variacao');
+      window.history.replaceState({}, '', url.toString());
+
+      const price = Number(variation?.preco || prod.preco || 0);
+      const image = variation?.foto || (Array.isArray(prod.fotos) && prod.fotos[0]) || 'https://aem3d.com.br/logo.png';
+      const avail = isProdutoDisponivel(prod) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
+      const jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        sku: prod.ft_id,
+        name: variation?.nome ? `${prod.titulo} - ${variation.nome}` : prod.titulo,
+        image: [image],
+        description: prod.descricao || `${prod.titulo} — Impressão 3D A&M 3D.`,
+        brand: { '@type': 'Brand', name: 'A&M 3D' },
+        offers: {
+          '@type': 'Offer',
+          url: url.toString(),
+          priceCurrency: 'BRL',
+          price: price.toFixed(2),
+          availability: avail,
+          itemCondition: 'https://schema.org/NewCondition',
+        },
+      };
+      const script = document.createElement('script');
+      script.id = 'aem3d-product-jsonld';
+      script.type = 'application/ld+json';
+      script.textContent = JSON.stringify(jsonLd);
+      document.head.appendChild(script);
+    } else {
+      document.title = 'A&M 3D — Loja Oficial | Impressão 3D, Presentes e Decoração';
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('produto') || url.searchParams.has('variacao')) {
+        url.searchParams.delete('produto');
+        url.searchParams.delete('variacao');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, [modalState.product, modalState.variation]);
+
+  const handleOpenProduct = (product, variation = null) => {
+    setModalState({ product, variation });
+    trackViewContent(product, variation);
+  };
+
   const handleAddToCart = (newItem) => {
+    trackAddToCart(newItem);
     setCart((prev) => {
       const idx = prev.findIndex(
         (i) => i.ft_id === newItem.ft_id && i.variacaoId === newItem.variacaoId
@@ -190,9 +299,7 @@ export default function App() {
             {selectedCategoria === 'all' && !searchTerm.trim() && (
               <DestaquesCarousel
                 products={destaques}
-                onSelectProduct={(product, variation) =>
-                  setModalState({ product, variation })
-                }
+                onSelectProduct={handleOpenProduct}
               />
             )}
 
@@ -226,9 +333,7 @@ export default function App() {
                     <ProductCard
                       key={prod.ft_id}
                       product={prod}
-                      onSelect={(product, variation) =>
-                        setModalState({ product, variation })
-                      }
+                      onSelect={handleOpenProduct}
                     />
                   ))}
                 </div>
@@ -239,18 +344,87 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        <div className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <strong className="brand-font">A&amp;M 3D</strong> — Impressão 3D, Presentes &amp; Decoração
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-              aem3d.com.br • Pagamento seguro via Mercado Pago • Envios via Melhor Envio
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '18px' }}>
+            <div>
+              <strong className="brand-font">A&amp;M 3D</strong> — Impressão 3D, Presentes &amp; Decoração
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                Responsável: {marketingCfg.storeResponsible || 'Amaro & Mateu 3D'} • {marketingCfg.storeCity || 'Interior de SP'}
+              </div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                ✉️ {marketingCfg.storeEmail || 'amaroemateu3d@gmail.com'} • 📸 Instagram:{' '}
+                <a
+                  href="https://instagram.com/aem3d_"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'inherit', fontWeight: 700 }}
+                >
+                  @aem3d_
+                </a>{' '}
+                •{' '}
+                <a
+                  href={`https://wa.me/${String(marketingCfg.storeWhatsapp || WHATSAPP_LOJA).replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#059669', fontWeight: 700 }}
+                >
+                  WhatsApp Atendimento
+                </a>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', fontSize: '0.82rem' }}>
+              {[
+                { key: 'trocas', label: 'Trocas e Devoluções (7 dias)' },
+                { key: 'envios', label: 'Envios e Prazos' },
+                { key: 'privacidade', label: 'Política de Privacidade' },
+                { key: 'termos', label: 'Termos de Uso' },
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setLegalPage(item.key)}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--text-secondary)',
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
           </div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            © {new Date().getFullYear()} A&amp;M 3D. Todos os direitos reservados.
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              paddingTop: '12px',
+              borderTop: '1px solid var(--border-color)',
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <span>aem3d.com.br • Pagamento seguro via Mercado Pago • Envios via Melhor Envio</span>
+            <span>© {new Date().getFullYear()} A&amp;M 3D. Todos os direitos reservados.</span>
           </div>
         </div>
       </footer>
+
+      <LegalModal
+        pageKey={legalPage}
+        onClose={() => setLegalPage(null)}
+        config={marketingCfg}
+      />
 
       <ProductModal
         product={modalState.product}

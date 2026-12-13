@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/feed-produtos.xml", "destination": "/api/feed" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

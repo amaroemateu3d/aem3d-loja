@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Trash2, Truck, CreditCard, QrCode, CheckCircle2 } from 'lucide-react';
 import { formatBRL } from '../services/catalogo';
+import { trackInitiateCheckout, trackPurchase } from '../services/tracking';
 import { supabase, EMPRESA_ID, MODO_VITRINE } from '../supabaseClient';
 
 export default function CartDrawer({
@@ -120,6 +121,7 @@ export default function CartDrawer({
     }
 
     setSubmitting(true);
+    trackInitiateCheckout(items, total);
     try {
       // Envia via /api/checkout (Vercel Serverless -> Supabase + Mercado Pago)
       let resData = null;
@@ -183,6 +185,7 @@ export default function CartDrawer({
       }
 
       setCreatedOrder(resData);
+      trackPurchase({ orderNumber: resData?.numeroPedido || '', total, items });
       onClearCart();
       setStep('success');
     } catch (err) {
