@@ -321,6 +321,7 @@ export default function App() {
         cartCount={cartCount}
         onOpenCart={() => setCartOpen(true)}
         categorias={categorias}
+        products={products}
         selectedCategoria={selectedCategoria}
         onSelectCategoria={handleSelectCategoria}
       />
