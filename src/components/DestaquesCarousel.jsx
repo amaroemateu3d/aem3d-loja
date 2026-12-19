@@ -1,25 +1,25 @@
 import { useRef, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart } from 'lucide-react';
 import ProductCard from './ProductCard';
 
 export default function DestaquesCarousel({ products = [], onSelectProduct }) {
   const trackRef = useRef(null);
   const [paused, setPaused] = useState(false);
 
-  const items = products.slice(0, 10);
+  const items = products;
 
   useEffect(() => {
     if (items.length <= 1 || paused) return;
     const timer = setInterval(() => {
       const el = trackRef.current;
       if (!el) return;
-      const nearEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 12;
+      const nearEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 16;
       if (nearEnd) {
         el.scrollTo({ left: 0, behavior: 'smooth' });
       } else {
         el.scrollBy({ left: 260, behavior: 'smooth' });
       }
-    }, 3800);
+    }, 3400);
     return () => clearInterval(timer);
   }, [items.length, paused]);
 
@@ -38,10 +38,15 @@ export default function DestaquesCarousel({ products = [], onSelectProduct }) {
       onTouchStart={() => setPaused(true)}
     >
       <div className="section-header-row">
-        <h2 className="section-title">
-          <Sparkles size={19} color="#7c3aed" />
-          Destaques A&amp;M 3D
-        </h2>
+        <div>
+          <h2 className="section-title">
+            <Heart size={19} color="#ec4899" fill="#ec4899" />
+            Favoritos A&amp;M 3D
+          </h2>
+          <p className="section-subtitle">
+            Peças selecionadas com carinho — passando para você se inspirar
+          </p>
+        </div>
         <div className="carousel-controls">
           <button
             type="button"

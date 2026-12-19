@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import Header from './components/Header';
 import HeroBanner from './components/HeroBanner';
 import DestaquesCarousel from './components/DestaquesCarousel';
+import CategoryShowcase, { getCategoryVisual } from './components/CategoryShowcase';
 import ProductCard from './components/ProductCard';
 import ProductModal from './components/ProductModal';
 import CartDrawer from './components/CartDrawer';
@@ -25,7 +27,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [selectedCategoria, setSelectedCategoria] = useState('all');
+  const [selectedCategoria, setSelectedCategoria] = useState('home');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('destaque');
 
@@ -98,9 +100,24 @@ export default function App() {
         // Exibe todos os produtos cadastrados no site (disponíveis primeiro; sem estoque aparecem como "Esgotado")
         setProducts(prods);
 
-        // Deep-link direto por produto (?produto=FT-16&variacao=Preto) — essencial para Google Shopping e Instagram
+        // Deep-link por categoria (?categoria=presentes ou ?categoria=todos) e por produto (?produto=FT-16&variacao=Preto)
         if (typeof window !== 'undefined') {
           const params = new URLSearchParams(window.location.search);
+          const catParam = (params.get('categoria') || params.get('cat') || '').trim().toLowerCase();
+          if (catParam === 'todos' || catParam === 'all') {
+            setSelectedCategoria('all');
+          } else if (catParam) {
+            const matchedCat = cats.find(
+              (c) =>
+                String(c.slug || '').toLowerCase() === catParam ||
+                String(c.id || '').toLowerCase() === catParam ||
+                String(c.nome || '').toLowerCase() === catParam
+            );
+            if (matchedCat) {
+              setSelectedCategoria(matchedCat.id);
+            }
+          }
+
           const prodParam = (params.get('produto') || params.get('p') || '').trim();
           const varParam = (params.get('variacao') || '').trim();
           if (prodParam) {
@@ -135,15 +152,42 @@ export default function App() {
   const destaques = useMemo(() => {
     const avail = products.filter(isProdutoDisponivel);
     const flagged = avail.filter((p) => p.destaque);
-    if (flagged.length > 0) return flagged.slice(0, 10);
-    if (avail.length > 0) return avail.slice(0, 10);
-    return products.slice(0, 10);
+    if (flagged.length > 0) return flagged;
+    if (avail.length > 0) return avail.slice(0, 12);
+    return products.slice(0, 12);
   }, [products]);
+
+  const handleSelectCategoria = (catId) => {
+    setSelectedCategoria(catId);
+    if (catId !== 'home') {
+      setSearchTerm('');
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (catId === 'home') {
+        url.searchParams.delete('categoria');
+      } else if (catId === 'all') {
+        url.searchParams.set('categoria', 'todos');
+      } else {
+        const matched = categorias.find((c) => c.id === catId);
+        url.searchParams.set('categoria', matched?.slug || catId);
+      }
+      window.history.replaceState({}, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const activeCategoryObj = useMemo(
+    () => categorias.find((c) => c.id === selectedCategoria) || null,
+    [categorias, selectedCategoria]
+  );
+
+  const isHomeView = selectedCategoria === 'home' && !searchTerm.trim();
 
   const filteredProducts = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const list = products.filter((p) => {
-      if (selectedCategoria !== 'all') {
+      if (selectedCategoria !== 'all' && selectedCategoria !== 'home') {
         if (!Array.isArray(p.categorias) || !p.categorias.includes(selectedCategoria)) {
           return false;
         }
@@ -278,13 +322,11 @@ export default function App() {
         onOpenCart={() => setCartOpen(true)}
         categorias={categorias}
         selectedCategoria={selectedCategoria}
-        onSelectCategoria={setSelectedCategoria}
+        onSelectCategoria={handleSelectCategoria}
       />
 
       <main>
-        {selectedCategoria === 'all' && !searchTerm.trim() && (
-          <HeroBanner />
-        )}
+        {isHomeView && <HeroBanner />}
 
         {loading ? (
           <div className="container" style={{ padding: '72px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
@@ -294,52 +336,101 @@ export default function App() {
           <div className="container" style={{ padding: '72px 20px', textAlign: 'center', color: '#dc2626' }}>
             {error}
           </div>
-        ) : (
+        ) : isHomeView ? (
           <>
-            {selectedCategoria === 'all' && !searchTerm.trim() && (
-              <DestaquesCarousel
-                products={destaques}
-                onSelectProduct={handleOpenProduct}
-              />
-            )}
+            <DestaquesCarousel
+              products={destaques}
+              onSelectProduct={handleOpenProduct}
+            />
 
-            <section className="container">
-              <div className="catalog-toolbar">
-                <div className="catalog-count">
-                  <strong>{filteredProducts.length}</strong>{' '}
-                  {filteredProducts.length === 1 ? 'produto disponível' : 'produtos disponíveis'}
-                </div>
-
-                <select
-                  className="sort-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  aria-label="Ordenar produtos"
+            <CategoryShowcase
+              categorias={categorias}
+              products={products}
+              onSelectCategoria={handleSelectCategoria}
+              onViewAllProducts={() => handleSelectCategoria('all')}
+            />
+          </>
+        ) : (
+          <section className="container category-view-section">
+            {/* Banner / Cabeçalho da Categoria ou Busca */}
+            <div className="category-view-header">
+              <div className="category-view-left">
+                <button
+                  type="button"
+                  className="back-home-btn"
+                  onClick={() => {
+                    setSearchTerm('');
+                    handleSelectCategoria('home');
+                  }}
                 >
-                  <option value="destaque">Ordenar: Destaques</option>
-                  <option value="menor_preco">Menor preço</option>
-                  <option value="maior_preco">Maior preço</option>
-                  <option value="az">A – Z</option>
-                </select>
+                  <ArrowLeft size={16} />
+                  <span>Voltar às Categorias</span>
+                </button>
+
+                <div className="category-view-title-row">
+                  {activeCategoryObj && (() => {
+                    const vis = getCategoryVisual(activeCategoryObj, filteredProducts);
+                    return vis.image ? (
+                      <img
+                        src={vis.image}
+                        alt={activeCategoryObj.nome}
+                        className="category-view-thumb"
+                      />
+                    ) : null;
+                  })()}
+                  <div>
+                    <h1 className="category-view-title">
+                      {searchTerm.trim()
+                        ? `Resultados para "${searchTerm.trim()}"`
+                        : activeCategoryObj
+                        ? activeCategoryObj.nome
+                        : 'Todos os Produtos'}
+                    </h1>
+                    <p className="category-view-sub">
+                      {activeCategoryObj
+                        ? getCategoryVisual(activeCategoryObj, filteredProducts).subtitle
+                        : 'Explore todo o catálogo oficial A&M 3D em impressão 3D'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="catalog-toolbar">
+              <div className="catalog-count">
+                <strong>{filteredProducts.length}</strong>{' '}
+                {filteredProducts.length === 1 ? 'produto encontrado' : 'produtos encontrados'}
               </div>
 
-              {filteredProducts.length === 0 ? (
-                <div style={{ padding: '64px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                  Nenhum produto encontrado com os filtros selecionados.
-                </div>
-              ) : (
-                <div className="products-grid">
-                  {filteredProducts.map((prod) => (
-                    <ProductCard
-                      key={prod.ft_id}
-                      product={prod}
-                      onSelect={handleOpenProduct}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
+              <select
+                className="sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                aria-label="Ordenar produtos"
+              >
+                <option value="destaque">Ordenar: Destaques</option>
+                <option value="menor_preco">Menor preço</option>
+                <option value="maior_preco">Maior preço</option>
+                <option value="az">A – Z</option>
+              </select>
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div style={{ padding: '64px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                Nenhum produto encontrado com os filtros selecionados.
+              </div>
+            ) : (
+              <div className="products-grid">
+                {filteredProducts.map((prod) => (
+                  <ProductCard
+                    key={prod.ft_id}
+                    product={prod}
+                    onSelect={handleOpenProduct}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         )}
       </main>
 

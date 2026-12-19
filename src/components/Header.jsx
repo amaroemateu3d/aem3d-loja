@@ -1,4 +1,4 @@
-import { Search, ShoppingBag } from 'lucide-react';
+import { Search, ShoppingBag, Home } from 'lucide-react';
 import { MODO_VITRINE } from '../supabaseClient';
 
 export default function Header({
@@ -24,10 +24,11 @@ export default function Header({
           <nav className="header-category-nav" aria-label="Categorias da loja">
             <button
               type="button"
-              className={`cat-pill ${selectedCategoria === 'all' ? 'active' : ''}`}
-              onClick={() => onSelectCategoria('all')}
+              className={`cat-pill cat-pill-home ${selectedCategoria === 'home' ? 'active' : ''}`}
+              onClick={() => onSelectCategoria('home')}
             >
-              Todos os Produtos
+              <Home size={14} />
+              <span>Início</span>
             </button>
             {categorias.map((cat) => (
               <button
@@ -39,6 +40,13 @@ export default function Header({
                 {cat.nome}
               </button>
             ))}
+            <button
+              type="button"
+              className={`cat-pill ${selectedCategoria === 'all' ? 'active' : ''}`}
+              onClick={() => onSelectCategoria('all')}
+            >
+              Todos os Produtos
+            </button>
           </nav>
 
           {/* Busca + Carrinho na mesma linha */}
